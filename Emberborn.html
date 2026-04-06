@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emberborn: The Hunt Begins</title>
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background-color: #1a1a2e; /* Darker, more mystical background */
+            color: #e0e0e0; /* Light grey for text */
+            font-family: 'Garamond', 'Palatino Linotype', 'Book Antiqua', Palatino, serif; /* Fantasy-esque font */
+            margin: 0;
+            padding: 10px;
+            box-sizing: border-box;
+        }
+        h1 {
+            color: #ff6347; /* Tomato Red / Fiery */
+            text-shadow: 1px 1px 3px #000;
+        }
+        #game-canvas {
+            border: 3px solid #4a4a70; /* Darker border */
+            background-color: #33334d; /* Default dark canvas bg */
+            margin-bottom: 10px;
+            box-shadow: 0 0 15px rgba(74, 74, 112, 0.5);
+        }
+        #controls, #game-info-container {
+            margin-top: 10px;
+            text-align: center;
+            width: 100%;
+            max-width: 800px;
+        }
+        button {
+            padding: 12px 25px;
+            font-size: 18px;
+            background-color: #c0392b; /* Darker Red for buttons */
+            color: white;
+            border: 2px solid #7f261b;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 8px;
+            transition: background-color 0.3s ease, transform 0.1s ease;
+            font-family: 'Garamond', 'Palatino Linotype', serif;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+        }
+        button:hover {
+            background-color: #a03024;
+            transform: translateY(-1px);
+        }
+        button:disabled {
+            background-color: #5e5e5e;
+            border-color: #404040;
+            cursor: not-allowed;
+            transform: translateY(0);
+            box-shadow: none;
+        }
+        #info-board {
+            font-size: 16px; /* Slightly smaller to fit more info */
+            margin-bottom: 10px;
+            color: #ffd700; /* Gold color for info */
+            background-color: rgba(0,0,0,0.3);
+            padding: 5px 10px;
+            border-radius: 5px;
+            white-space: pre-wrap; /* Allow wrapping for more info */
+        }
+        #boss-info {
+            font-size: 18px;
+            margin-top: 5px;
+            color: #ff4500; /* OrangeRed for boss health */
+            display: none; /* Hidden initially */
+        }
+        #message-board {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(26, 26, 46, 0.95); /* Darker message board */
+            color: #e0e0e0;
+            padding: 30px;
+            border: 2px solid #4a4a70;
+            border-radius: 10px;
+            font-size: 22px;
+            text-align: center;
+            display: none;
+            z-index: 100;
+            width: 80%;
+            max-width: 600px;
+            box-shadow: 0 0 25px rgba(0,0,0,0.7);
+            line-height: 1.6;
+            max-height: 90vh; /* For achievement screen */
+            overflow-y: auto;   /* For achievement screen */
+        }
+        .star { /* Ember Shard Visual */
+            color: #ffac33;
+            font-size: 30px;
+            margin: 0 2px;
+            text-shadow: 0 0 5px #ff6347;
+        }
+        .big-win-message {
+            font-size: 48px !important;
+            font-weight: bold;
+            color: #2ecc71 !important;
+            text-shadow: 2px 2px 4px #000;
+        }
+        .level-hint {
+            position: absolute;
+            top: 70px;
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: rgba(0,0,0,0.7);
+            color: #ffd700;
+            padding: 8px 15px;
+            border-radius: 5px;
+            font-size: 16px;
+            z-index: 50;
+            opacity: 0;
+            transition: opacity 0.5s ease-in-out;
+        }
+        .feedback-text {
+            position: absolute;
+            font-size: 18px;
+            font-weight: bold;
+            color: #39ff14;
+            opacity: 1;
+            transition: opacity 0.5s ease-out, transform 0.5s ease-out;
+            pointer-events: none;
+            z-index: 101;
+            text-shadow: 0 0 5px #000;
+        }
+        .story-paragraph {
+            margin-bottom: 15px;
+            text-align: left;
+        }
+    </style>
+</head>
+<body>
+    <h1>Emberborn: The Hunt Begins</h1>
+    <div id="game-info-container">
+        <div id="info-board">Region: 1 | Shards: 0 | Lives: 3 | Relic: 3 | Blast: 3 | Sense: 2</div>
+        <div id="boss-info"></div>
+    </div>
+    <div id="game-area" style="position: relative;">
+        <canvas id="game-canvas" width="800" height="400"></canvas>
+        <div id="level-1-hint" class="level-hint">Arrow Keys/AD: Move | Up/W/Space: Jump | S: Relic Aegis | F: Ember Bolt | E: Power Blast | C: Shard Sense</div>
+    </div>
+    <div id="controls">
+        <button id="save-log-button" disabled>Start Saving Log</button>
+    </div>
+    <p id="initial-prompt" style="display:none;">Click game to start.</p>
+    <div id="message-board"></div>
+
+    <script>
+      document.addEventListener('DOMContentLoaded', () => {
+        console.log("DOMContentLoaded event fired.");
+
+        const canvas = document.getElementById('game-canvas');
+        if (!canvas) { console.error("FATAL: Canvas 'game-canvas' not found!"); return; }
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { console.error("FATAL: Canvas 2D context not available!"); return; }
+
+        const infoBoard = document.getElementById('info-board');
+        const bossInfoBoard = document.getElementById('boss-info');
+        const messageBoard = document.getElementById('message-board');
+        const saveLogButton = document.getElementById('save-log-button');
+        const level1HintElement = document.getElementById('level-1-hint');
+        const gameArea = document.getElementById('game-area');
+        const initialPrompt = document.getElementById('initial-prompt');
+
+        if (!infoBoard || !bossInfoBoard || !messageBoard || !saveLogButton || !level1HintElement || !gameArea || !initialPrompt) {
+            console.error("FATAL: One or more critical UI elements are missing from the HTML! Game cannot start.");
+            if (messageBoard) {
+                 messageBoard.innerHTML = `<h2>Critical Error</h2><p>A core game element is missing. Please check the browser console (F12).</p>`;
+                 messageBoard.style.display = 'block';
+            }
+            return;
+        }
+        console.log("Critical DOM elements obtained.");
+
+        try {
+
+            const GRAVITY = 0.55;
+            const JUMP_FORCE = 12.5;
+            const PLAYER_SPEED = 4.5;
+            const PLAYER_RADIUS = 15;
+            const LOG_FRAME_INTERVAL = 20;
+            const TOTAL_LEVELS = 10;
+            const SHIELD_DURATION = 5000;
+            const TOTAL_GLOBAL_SHIELD_USES = 3;
+            const TOTAL_POWER_BLAST_USES = 3;
+            const TOTAL_SHARD_SENSE_USES = 2;
+            const SAVE_KEY = 'EmberbornLegacySave_v4';
+            const ACHIEVEMENTS_KEY = 'EmberbornAchievements_v1';
+            const PLAYER_LASER_SPEED = 7;
+            const PLAYER_LASER_COOLDOWN = 30;
+            const BASE_BOSS_PROJECTILE_SPEED = 3.5;
+
+            let player, currentLevelData, currentBoss;
+            let score = 0;
+            let lives = 3;
+            let keys = { left: false, right: false, up: false, space: false, s_key: false, f_key: false, e_key: false, c_key: false };
+            let gameOverState = false;
+            let gameWonLevel = false;
+            let gameFullyWon = false;
+            let gameStarted = false;
+            let currentLevelIndex = 0;
+            let collectedThisLevel = 0;
+            let totalCollectiblesInLevel = 0;
+            let levelStars = new Array(TOTAL_LEVELS).fill(0);
+            let feedbackTexts = [];
+            let globalShieldUsesLeft = TOTAL_GLOBAL_SHIELD_USES;
+            let powerBlastUsesLeft = TOTAL_POWER_BLAST_USES;
+            let shardSenseUsesLeft = TOTAL_SHARD_SENSE_USES;
+            let shieldKeyJustPressed = false;
+            let powerBlastKeyJustPressed = false;
+            let shardSenseKeyJustPressed = false;
+            let playerLasers = [];
+            let playerLaserTimer = 0;
+            let isSavingLog = false;
+            let frameCount = 0;
+            let playLogData = '';
+            console.log("Game settings and state variables declared.");
+
+
+            const storyText = `
+                <div class="story-paragraph">In a realm torn by centuries of shadow and fire, the land of Elarion lies broken beneath the heel of a tyrant. The Demon King, Malgrath, rose from the abyss fifty years ago, carving his throne from the bones of ancient gods. Cities burned. Rivers ran black. Hope became a forgotten word.</div>
+                <div class="story-paragraph">But from the smoldering ruins, one warrior rises.</div>
+                <div class="story-paragraph">You are Kael, last of the Emberborn — a secret bloodline descended from dragons and flame. Raised in exile and trained in forgotten arts, you've returned to a world in chains. The time for hiding is over.</div>
+                <div class="story-paragraph">Guided by a mysterious relic pulsing with ancient power, you must cross cursed forests, shattered kingdoms, and haunted ruins to reach Malgrath’s obsidian citadel. His generals — warped creatures bound by dark oaths — stand in your path. Each victory draws you closer to the throne... and to the truth of what you really are.</div>
+                <div class="story-paragraph">The hunt begins.</div>
+                <button id="begin-quest-button">Begin Your Quest</button>
+            `;
+
+            const achievements = {
+                BOSS_DEFEAT_0: { name: "Forest's Lament", description: "Defeat the Forest Spirit in the Whispering Woods Edge.", unlocked: false },
+                BOSS_DEFEAT_1: { name: "Crawler's Bane", description: "Vanquish the Alpha Crawler in the Whispering Woods Depths.", unlocked: false },
+                BOSS_DEFEAT_2: { name: "Timberfall", description: "Fell the Ancient Treant on the Elder Tree Path.", unlocked: false },
+                BOSS_DEFEAT_3: { name: "Stone Unturned", description: "Destroy the Stone Guardian at the Ruins' Outer Wall.", unlocked: false },
+                BOSS_DEFEAT_4: { name: "Shade of the Past", description: "Dispel the Risen King Shade in the Broken Citadel.", unlocked: false },
+                BOSS_DEFEAT_5: { name: "Deep Terror", description: "Conquer the Leviathan Spawn in the Sunken Halls.", unlocked: false },
+                BOSS_DEFEAT_6: { name: "Shadow Walker", description: "Overcome the Greater Shadow in Ashfall Pass.", unlocked: false },
+                BOSS_DEFEAT_7: { name: "Gate Crasher", description: "Break the Obsidian Golem at Malgrath's Gate.", unlocked: false },
+                BOSS_DEFEAT_8: { name: "Commander's Fall", description: "Defeat the Hellfire Commander in the Inner Sanctum Approach.", unlocked: false },
+                BOSS_DEFEAT_9: { name: "Tyrant's End?", description: "Vanquish Malgrath's Avatar in the Citadel.", unlocked: false },
+                ALL_SHARDS_GAME: { name: "Shard Master", description: "Collect every Ember Shard in Elarion.", unlocked: false },
+                GAME_COMPLETE: { name: "Elarion's Savior", description: "Defeat Malgrath and free the land.", unlocked: false },
+                RELIC_FIRST_USE: { name: "Aegis Awakened", description: "Activate the Relic Aegis for the first time.", unlocked: false },
+                BLAST_FIRST_USE: { name: "Unleashed Fury", description: "Use a Power Blast for the first time.", unlocked: false },
+                SENSE_FIRST_USE: { name: "Whispers of Power", description: "Employ Shard Sense for the first time.", unlocked: false },
+            };
+            let unlockedAchievements = new Set();
+            console.log("Story text and achievement definitions ready.");
+
+
+            function loadAchievements() {
+                try {
+                    const saved = localStorage.getItem(ACHIEVEMENTS_KEY);
+                    if (saved) {
+                        unlockedAchievements = new Set(JSON.parse(saved));
+                    }
+                } catch (e) {
+                    console.warn("Could not load achievements from localStorage:", e);
+                    unlockedAchievements = new Set();
+                }
+            }
+
+            function saveAchievements() {
+                try {
+                    localStorage.setItem(ACHIEVEMENTS_KEY, JSON.stringify(Array.from(unlockedAchievements)));
+                } catch (e) {
+                    console.warn("Could not save achievements to localStorage:", e);
+                }
+            }
+
+            function unlockAchievement(achievementId) {
+                if (!achievements[achievementId]) {
+                    console.warn("Attempted to unlock unknown achievement:", achievementId);
+                    return;
+                }
+                if (!unlockedAchievements.has(achievementId)) {
+                    unlockedAchievements.add(achievementId);
+                    saveAchievements();
+                    createFeedbackText(`Achievement Unlocked: ${achievements[achievementId].name}!`, canvas.width / 2, 50, '#FFD700', 20);
+                    console.log(`Achievement Unlocked: ${achievements[achievementId].name}`);
+                }
+            }
+
+
+            function createBossDefaults(type, hp, x, y, width, height, color = '#8B0000', attackCooldown = 120, attackPattern = 'horizontal_single', projectileSize = 8, numProjectiles = 1, projectileSpeedMultiplier = 1.0) {
+                return { x, y, width, height, hp, maxHp: hp, active: true, type, projectiles: [], attackCooldown, attackTimer: Math.floor(Math.random() * attackCooldown), isHit: false, hitTimer: 0, color, hitColor: '#FF6347', isDefeated: false, deathAnimationTimer: 0, deathAnimationDuration: 60, attackPattern, projectileSize, numProjectiles, projectileSpeedMultiplier, lastPlayerSide: 1 };
+            }
+
+            const levels = [
+                {
+                    name: "Whispering Woods - Edge", startPos: { x: 50, y: 350 },
+                    platforms: [ { x: 0, y: 380, width: 150, height: 20, color: '#556B2F' }, { x: 200, y: 350, width: 80, height: 20, color: '#556B2F' }, { x: 320, y: 380, width: 30, height: 60, color: '#405020' }, { x: 400, y: 330, width: 100, height: 20, color: '#556B2F' }, { x: 550, y: 380, width: 30, height: 60, color: '#405020' }, { x: 600, y: 350, width: 120, height: 20, color: '#556B2F' } ],
+                    enemies: [],
+                    emberShards: [ { x: 230, y: 320, active: true }, {x: 450, y: 300, active: true} ],
+                    gateway: { x: 750, y: 310, width: 40, height: 40 }, bgColor: '#2E4033',
+                    boss: createBossDefaults('forest_spirit', 5, 630, 350 - 60, 40, 60, '#38761D', 150, 'horizontal_single', 8, 1, 0.7)
+                },
+                {
+                    name: "Whispering Woods - Depths", startPos: { x: 50, y: 350 },
+                    platforms: [ { x: 0, y: 380, width: 120, height: 20, color: '#556B2F' }, { x: 150, y: 340, width: 80, height: 20, color: '#556B2F' }, { x: 260, y: 300, width: 80, height: 20, color: '#556B2F' }, { x: 380, y: 380, width: 100, height: 20, color: '#556B2F' }, { x: 500, y: 340, width: 250, height: 20, color: '#556B2F' } ],
+                    enemies: [ { x: 400, y: 380, size: 20, type: 'crawler' } ],
+                    emberShards: [ { x: 170, y: 310, active: true }, { x: 280, y: 270, active: true }, { x: 600, y: 320, active: true } ],
+                    gateway: { x: 750, y: 300, width: 40, height: 40 }, bgColor: '#2A3A2F',
+                    boss: createBossDefaults('alpha_crawler', 7, 650, 340 - 40, 60, 40, '#654321', 240, 'horizontal_burst', 6, 2, 0.5)
+                },
+                { // Level 3: Whispering Woods - Elder Tree Path - Corrected
+                    name: "Whispering Woods - Elder Tree Path", startPos: { x: 30, y: 100 },
+                    platforms: [
+                        { x: 0, y: 150, width: 80, height: 20, color: '#6B4226' },
+                        { x: 150, y: 200, width: 70, height: 20, color: '#6B4226' },
+                        { x: 250, y: 250, width: 70, height: 20, color: '#6B4226' },
+                        { x: 350, y: 220, width: 80, height: 20, color: '#6B4226'},
+                        { x: 450, y: 180, width: 70, height: 20, color: '#6B4226'},
+                        { x: 550, y: 150, width: 250, height: 20, color: '#6B4226'}
+                    ],
+                    enemies: [ { x: 380, y: 220 - 20, size: 20, type: 'thornfiend' }, {x: 170, y: 200 - 20, size:20, type: 'thornfiend'}], // No comma here
+                    emberShards: [ { x: 70, y: 120, active: true }, {x: 270, y:220, active:true}, {x: 480, y:120, active:true}, {x: 650,y:120, active:true}],
+                    gateway: { x: 740, y: 110, width: 40, height: 40 }, bgColor: '#382C1E',
+                    boss: createBossDefaults('ancient_treant', 10, 580, 150 - 90, 70, 90, '#5C4033', 170, 'horizontal_spread', 8, 3, 0.75)
+                },
+                {
+                    name: "Ruins of Old Kings - Outer Wall", startPos: { x: 50, y: 350 },
+                    platforms: [ { x: 0, y: 380, width: canvas.width, height: 20, color: '#696969' }, { x: 200, y: 320, width: 40, height: 60, color: '#505050' }, { x: 500, y: 320, width: 40, height: 60, color: '#505050' } ],
+                    enemies: [ { x: 150, y: 380, size: 20, type: 'golem_fragment' }, { x: 600, y: 380, size: 20, type: 'golem_fragment' } ],
+                    emberShards: [ { x: 100, y: 350, active: true }, { x: 350, y: 290, active: true }, { x: 700, y: 350, active: true } ],
+                    gateway: { x: 750, y: 340, width: 40, height: 40 }, bgColor: '#404048',
+                    boss: createBossDefaults('stone_guardian', 12, 700, 380 - 70, 50, 70, '#808080', 140, 'horizontal_single', 10, 1, 0.8)
+                },
+                {
+                    name: "Ruins of Old Kings - Broken Citadel", startPos: { x: 50, y: 350 },
+                    platforms: [ { x: 0, y: 380, width: 100, height: 20, color: '#778899' }, { x: 150, y: 320, width: 80, height: 20, color: '#778899' }, { x: 300, y: 200, width: 200, height: 20, color: '#778899' }, { x: 550, y: 320, width: 80, height: 20, color: '#778899' }, { x: 650, y: 380, width: 150, height: 20, color: '#778899' } ],
+                    enemies: [ { x: 180, y: 320, size: 20, type: 'gargoyle_remnant' }],
+                    emberShards: [ { x: 70, y: 350, active: true }, { x: 380, y: 170, active: true }, { x: 670, y: 350, active: true } ],
+                    gateway: { x: 700, y: 100, width: 40, height: 40 }, bgColor: '#333E48',
+                    boss: createBossDefaults('risen_king_shade', 15, 380, 200 - 80, 60, 80, '#A9A9A9', 120, 'horizontal_burst', 7, 3, 0.85)
+                },
+                {
+                    name: "Ruins of Old Kings - Sunken Halls", startPos: { x: 30, y: 350 },
+                    platforms: [ { x: 0, y: 380, width: 50, height: 20, color: '#4682B4' }, { x: 100, y: 360, width: 40, height: 20, color: '#4682B4' }, { x: 250, y: 300, width: 300, height: 20, color: '#4682B4' }, { x: 730, y: 360, width: 70, height: 20, color: '#4682B4' } ],
+                    enemies: [ { x: 120, y: 360, size: 20, type: 'water_wraith' } ],
+                    emberShards: [ { x: 25, y: 380 - PLAYER_RADIUS - 15, active: true }, { x: 400, y: 270, active: true }, { x: 750, y: 330, active: true } ],
+                    gateway: { x: 750, y: 320, width: 40, height: 40 }, bgColor: '#2C5778',
+                    boss: createBossDefaults('leviathan_spawn', 18, 400, 300 - 50, 80, 50, '#1E90FF', 160, 'horizontal_spread', 7, 3, 0.75)
+                },
+                 {
+                    name: "Haunted Wastes - Ashfall Pass", startPos: { x: 50, y: 50 },
+                    platforms: [ { x: 0, y: 100, width: 150, height: 20, color: '#505050' }, { x: 200, y: 300, width: 400, height: 20, color: '#303030' }, { x: 600, y: 180, width: 200, height: 20, color: '#505050' } ],
+                    enemies: [ { x: 250, y: 300, size: 20, type: 'shadow_beast' } ],
+                    emberShards: [ { x: 70, y: 70, active: true }, { x: 400, y: 270, active: true }, { x: 650, y: 150, active: true } ],
+                    gateway: { x: 750, y: 140, width: 40, height: 40 }, bgColor: '#202025',
+                    boss: createBossDefaults('greater_shadow', 20, 400, 300 - 70, 70, 70, '#181818', 90, 'horizontal_burst', 8, 2, 1.0)
+                },
+                {
+                    name: "Malgrath's Gate - Outer Defenses", startPos: { x: 50, y: 50 },
+                    platforms: [ { x: 0, y: 100, width: 80, height: 20, color: '#4B0082' }, { x: 100, y: 380, width: canvas.width - 200, height: 20, color: '#300050' }, { x: canvas.width - 150, y: 100, width: 150, height:20, color: '#4B0082'} ],
+                    enemies: [ { x: 150, y: 380, size: 20, type: 'obsidian_guard' }, { x: 600, y: 380, size: 20, type: 'obsidian_guard' } ],
+                    emberShards: [ { x: 40, y: 70, active: true }, { x: 400, y: 350, active: true }, { x: canvas.width - 80, y: 70, active: true } ],
+                    gateway: { x: 750, y: 340, width: 40, height: 40 }, bgColor: '#1A0033',
+                    boss: createBossDefaults('obsidian_golem', 25, 400, 380 - 100, 80, 100, '#2F002F', 110, 'horizontal_single', 12, 1, 1.0)
+                },
+                {
+                    name: "Malgrath's Gate - Inner Sanctum Approach", startPos: { x: 30, y: 50 },
+                    platforms: [ { x: 0, y: 100, width: 50, height: 20, color: '#8A2BE2' }, { x: 150, y: 120, width: 50, height: 20, color: '#8A2BE2' }, { x: 300, y: 220, width: 200, height: 20, color: '#8A2BE2' }, { x: 600, y: 120, width: 50, height: 20, color: '#8A2BE2' }, { x: 700, y: 100, width: 50, height:20, color: '#8A2BE2'} ],
+                    enemies: [ { x: 50, y: 100, size: 20, type: 'demon_captain' } ],
+                    emberShards: [ { x: 175, y: 90, active: true }, { x: 400, y: 190, active: true }, { x: 625, y: 90, active: true } ],
+                    gateway: { x: 750, y: 60, width: 40, height: 40 }, bgColor: '#240048',
+                    boss: createBossDefaults('hellfire_commander', 30, 380, 220 - 90, 70, 90, '#DC143C', 80, 'rain_targeted', 7, 3, 1.1)
+                },
+                {
+                    name: "Malgrath's Citadel - Throne Antechamber", startPos: { x: 40, y: 350 },
+                    platforms: [ { x: 0, y: 380, width: 180, height: 20, color: '#200020' }, { x: 220, y: 300, width: 360, height: 20, color: '#300030' }, { x: 620, y: 380, width: 180, height:20, color: '#100010'} ],
+                    enemies: [ { x: 70, y: 380, size: 20, type: 'elite_guard'}, { x: 680, y: 380, size: 20, type: 'elite_guard'} ],
+                    emberShards: [ { x: 120, y: 350, active: true }, {x: 400, y: 270, active: true}, {x: 680, y: 350, active: true } ],
+                    gateway: { x: 750, y: 160, width: 40, height: 40 }, bgColor: '#100010',
+                    boss: createBossDefaults('malgrath_avatar', 45, 350, 300 - 120, 100, 120, '#580000', 65, 'horizontal_spread', 10, 3, 1.15)
+                }
+            ];
+            console.log("Levels array defined.");
+
+            // --- Drawing Functions ---
+            function drawPlayer() {
+                 if (!player) return;
+                ctx.beginPath(); ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+                if (player.isShielded) { ctx.fillStyle = '#00FFFF'; ctx.shadowColor = '#00FFFF'; ctx.shadowBlur = 20; }
+                else { let grad = ctx.createRadialGradient(player.x, player.y, player.radius / 3, player.x, player.y, player.radius); grad.addColorStop(0, '#FFEF9A'); grad.addColorStop(0.5, '#FFAC33'); grad.addColorStop(1, '#FF6347'); ctx.fillStyle = grad; ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; }
+                ctx.fill(); ctx.closePath(); ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0;
+                if (!player.isShielded && (keys.left || keys.right || player.dy !== 0)) { for (let i = 0; i < 2; i++) { ctx.fillStyle = Math.random() > 0.5 ? '#FFAC33' : '#FF6347'; ctx.fillRect( player.x - player.radius / 2 + Math.random() * player.radius - (player.dx*1.5), player.y + player.radius / 2 + Math.random() * (player.radius/2) - (player.dy > 0 ? player.dy/4 : 0), 3, 3 ); } }
+            }
+            function drawPlatforms() { if (!currentLevelData || !currentLevelData.platforms) return; currentLevelData.platforms.forEach(p => { ctx.fillStyle = p.color || '#607D8B'; ctx.fillRect(p.x, p.y, p.width, p.height); ctx.strokeStyle = '#202030'; ctx.strokeRect(p.x, p.y, p.width, p.height); }); }
+            function drawEnemies() {
+                 if (!currentLevelData || !currentLevelData.enemies) return;
+                currentLevelData.enemies.forEach(e => {
+                    ctx.fillStyle = '#301934'; ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(e.x + e.size / 3, e.y - e.size * 0.8); ctx.lineTo(e.x + e.size / 2, e.y - e.size); ctx.lineTo(e.x + e.size * 2/3, e.y - e.size * 0.8); ctx.lineTo(e.x + e.size, e.y); ctx.closePath(); ctx.fill();
+                    ctx.fillStyle = '#FF0000'; ctx.fillRect(e.x + e.size * 0.3, e.y - e.size * 0.6, 2, 2); ctx.fillRect(e.x + e.size * 0.7 - 2, e.y - e.size * 0.6, 2, 2);
+                });
+            }
+            function drawEmberShards() {
+                if (!currentLevelData || !currentLevelData.emberShards) return;
+                currentLevelData.emberShards.forEach(es => {
+                    if (es.active) {
+                        ctx.fillStyle = '#ffac33'; ctx.shadowColor = '#ff6347'; ctx.shadowBlur = 10; ctx.beginPath();
+                        const shimmerSize = PLAYER_RADIUS / 1.7 + Math.sin(frameCount * 0.15 + es.x) * 2.5;
+                        for (let i = 0; i < 5; i++) { ctx.lineTo(es.x + shimmerSize * Math.cos((18 + i * 72) * Math.PI / 180), es.y + shimmerSize * Math.sin((18 + i * 72) * Math.PI / 180)); ctx.lineTo(es.x + (shimmerSize / 2) * Math.cos((54 + i * 72) * Math.PI / 180), es.y + (shimmerSize / 2) * Math.sin((54 + i * 72) * Math.PI / 180)); }
+                        ctx.closePath(); ctx.fill(); ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0;
+                    }
+                });
+            }
+            function drawGateway() {
+                if (!currentLevelData || !currentLevelData.gateway) return;
+                if (currentBoss && currentBoss.active && !currentBoss.isDefeated) {
+                    ctx.fillStyle = 'rgba(100, 100, 100, 0.5)'; ctx.fillRect(currentLevelData.gateway.x, currentLevelData.gateway.y, currentLevelData.gateway.width, currentLevelData.gateway.height);
+                    ctx.strokeStyle = '#505050'; ctx.strokeRect(currentLevelData.gateway.x, currentLevelData.gateway.y, currentLevelData.gateway.width, currentLevelData.gateway.height);
+                    ctx.fillStyle = '#FF0000'; ctx.font = 'bold 12px Garamond'; ctx.textAlign = 'center';
+                    ctx.fillText("SEALED", currentLevelData.gateway.x + currentLevelData.gateway.width / 2, currentLevelData.gateway.y + currentLevelData.gateway.height / 2 + 4);
+                    ctx.textAlign = 'left'; return;
+                }
+                const gw = currentLevelData.gateway; const pulseFactor = 0.8 + Math.sin(frameCount * 0.05) * 0.2;
+                ctx.fillStyle = `rgba(138, 43, 226, ${pulseFactor})`; ctx.strokeStyle = '#FF00FF'; ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.moveTo(gw.x, gw.y); ctx.lineTo(gw.x + gw.width, gw.y); ctx.lineTo(gw.x + gw.width * 0.8, gw.y + gw.height); ctx.lineTo(gw.x + gw.width * 0.2, gw.y + gw.height);
+                ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.lineWidth = 1;
+            }
+            function drawFeedbackTexts() { for (let i = feedbackTexts.length - 1; i >= 0; i--) { const fb = feedbackTexts[i]; fb.y -= 0.7; fb.opacity -= 0.025; if (fb.opacity <= 0) { feedbackTexts.splice(i, 1); if (fb.element.parentNode === gameArea) gameArea.removeChild(fb.element); } else { fb.element.style.left = `${fb.x}px`; fb.element.style.top = `${fb.y}px`; fb.element.style.opacity = fb.opacity; } } }
+            function drawPlayerLasers() { ctx.fillStyle = '#FFA500'; ctx.shadowColor = '#FF6347'; ctx.shadowBlur = 5; playerLasers.forEach(laser => { ctx.beginPath(); ctx.arc(laser.x, laser.y, laser.radius, 0, Math.PI * 2); ctx.fill(); }); ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; }
+            function drawBoss() {
+                if (!currentBoss || !currentBoss.active) return;
+                if (currentBoss.isDefeated && currentBoss.deathAnimationTimer > 0) { for (let i = 0; i < 10; i++) { ctx.fillStyle = `rgba(255, ${Math.random() * 150}, 0, ${currentBoss.deathAnimationTimer / currentBoss.deathAnimationDuration})`; ctx.fillRect( currentBoss.x + Math.random() * currentBoss.width - currentBoss.width / 2, currentBoss.y + Math.random() * currentBoss.height - currentBoss.height / 2, 5, 5 ); } return; }
+                if (currentBoss.isDefeated) return;
+                ctx.fillStyle = currentBoss.isHit ? currentBoss.hitColor : currentBoss.color;
+                if (currentBoss.type === 'malgrath_avatar' || currentBoss.type === 'obsidian_golem' || currentBoss.type === 'stone_guardian' || currentBoss.type === 'ancient_treant') { ctx.fillRect(currentBoss.x, currentBoss.y, currentBoss.width, currentBoss.height); }
+                else if (currentBoss.type.includes('spirit') || currentBoss.type.includes('shade') || currentBoss.type.includes('wraith') || currentBoss.type === 'greater_shadow'){ ctx.beginPath(); ctx.ellipse(currentBoss.x + currentBoss.width/2, currentBoss.y + currentBoss.height/2, currentBoss.width/2, currentBoss.height/2, 0, 0, Math.PI * 2); ctx.fill(); }
+                else { ctx.fillRect(currentBoss.x, currentBoss.y, currentBoss.width, currentBoss.height); }
+                ctx.strokeStyle = '#101010'; ctx.strokeRect(currentBoss.x, currentBoss.y, currentBoss.width, currentBoss.height);
+                ctx.fillStyle = '#9400D3'; currentBoss.projectiles.forEach(p => { ctx.beginPath(); ctx.arc(p.x, p.y, p.radius, 0, Math.PI*2); ctx.fill(); });
+            }
+            console.log("Drawing functions defined.");
+
+
+            // --- Game Logic Update Functions ---
+            function updatePlayer() {
+                 if (!player || !currentLevelData) return;
+                if (player.isShielded && Date.now() > player.shieldEndTime) { player.isShielded = false; createFeedbackText("Relic Power Fades...", player.x, player.y - 30, '#aaa'); }
+
+                if (keys.s_key && !shieldKeyJustPressed && !player.isShielded && globalShieldUsesLeft > 0) { player.isShielded = true; player.shieldEndTime = Date.now() + SHIELD_DURATION; globalShieldUsesLeft--; shieldKeyJustPressed = true; createFeedbackText("RELIC ACTIVATED!", player.x, player.y - 30, '#00FFFF'); unlockAchievement('RELIC_FIRST_USE'); updateUI(); }
+                if (!keys.s_key) shieldKeyJustPressed = false;
+
+                if (keys.e_key && !powerBlastKeyJustPressed && powerBlastUsesLeft > 0 && currentBoss && currentBoss.active && !currentBoss.isDefeated) {
+                    currentBoss.hp = 0; currentBoss.isDefeated = true; currentBoss.deathAnimationTimer = currentBoss.deathAnimationDuration;
+                    powerBlastUsesLeft--; powerBlastKeyJustPressed = true;
+                    createFeedbackText("POWER BLAST!", currentBoss.x + currentBoss.width / 2, currentBoss.y + currentBoss.height / 2, '#FF00FF', 30);
+                    unlockAchievement('BLAST_FIRST_USE'); updateUI();
+                }
+                if (!keys.e_key) powerBlastKeyJustPressed = false;
+
+                if (keys.c_key && !shardSenseKeyJustPressed && shardSenseUsesLeft > 0) {
+                    let shardsCollectedBySense = 0;
+                    currentLevelData.emberShards.forEach(es => { if (es.active) { es.active = false; collectedThisLevel++; score++; shardsCollectedBySense++; } });
+                    if (shardsCollectedBySense > 0) createFeedbackText(`Shard Sense: +${shardsCollectedBySense} Shards!`, player.x, player.y - 40, '#FFFF00', 24);
+                    else createFeedbackText(`Shard Sense: No shards left!`, player.x, player.y - 40, '#AAAA00', 20);
+                    shardSenseUsesLeft--; shardSenseKeyJustPressed = true;
+                    unlockAchievement('SENSE_FIRST_USE'); updateUI();
+                }
+                if (!keys.c_key) shardSenseKeyJustPressed = false;
+
+                if (playerLaserTimer > 0) playerLaserTimer--;
+                if (keys.f_key && playerLaserTimer <= 0) { playerLasers.push({ x: player.x, y: player.y, radius: 5, dx: player.lastDx || PLAYER_LASER_SPEED }); playerLaserTimer = PLAYER_LASER_COOLDOWN; createFeedbackText("Ember Bolt!", player.x, player.y-20, '#FFA500'); }
+
+                player.dx = 0;
+                if (keys.left) { player.dx = -PLAYER_SPEED; player.lastDx = -PLAYER_LASER_SPEED; }
+                if (keys.right) { player.dx = PLAYER_SPEED; player.lastDx = PLAYER_LASER_SPEED; }
+                player.x += player.dx; player.dy += GRAVITY; player.y += player.dy; player.onGround = false;
+                currentLevelData.platforms.forEach(p => {
+                    if (player.x + player.radius > p.x && player.x - player.radius < p.x + p.width && player.y + player.radius > p.y && player.y + player.radius < p.y + player.dy + 1) { if (player.dy > 0) { player.y = p.y - player.radius; player.dy = 0; player.onGround = true; } }
+                    else if (player.x + player.radius > p.x && player.x - player.radius < p.x + p.width && player.y - player.radius < p.y + p.height && player.y - player.radius > p.y + p.height - Math.abs(player.dy) -1 ) { if (player.dy < 0) { player.y = p.y + p.height + player.radius; player.dy = 0.1; } }
+                    else if (player.y + player.radius > p.y && player.y - player.radius < p.y + p.height) { if (player.x + player.radius > p.x && player.x + player.radius < p.x + player.dx + 1 && player.dx > 0) { player.x = p.x - player.radius; player.dx = 0; } else if (player.x - player.radius < p.x + p.width && player.x - player.radius > p.x + p.width + player.dx -1 && player.dx < 0) { player.x = p.x + p.width + player.radius; player.dx = 0; } }
+                });
+                if ((keys.up || keys.space) && player.onGround) { player.dy = -JUMP_FORCE; player.onGround = false; }
+
+                if (!player.isShielded) {
+                    currentLevelData.enemies.forEach(e => { if (player.x + player.radius > e.x && player.x - player.radius < e.x + e.size && player.y + player.radius > e.y - e.size && player.y - player.radius < e.y) handlePlayerDeath(); });
+                    if (currentBoss && currentBoss.projectiles) {
+                        for (let i = currentBoss.projectiles.length - 1; i >= 0; i--) {
+                            const p = currentBoss.projectiles[i]; const dist = Math.sqrt((player.x - p.x)**2 + (player.y - p.y)**2);
+                            if (dist < player.radius + p.radius) { handlePlayerDeath(); currentBoss.projectiles.splice(i, 1); break; }
+                        }
+                    }
+                }
+                currentLevelData.emberShards.forEach(es => { if (es.active) { const dist = Math.sqrt((player.x - es.x)**2 + (player.y - es.y)**2); if (dist < player.radius + PLAYER_RADIUS/1.5) { es.active = false; collectedThisLevel++; score++; createFeedbackText("+1 Shard", player.x, player.y - 20); } } });
+
+                if (currentBoss && currentBoss.isDefeated) {
+                    const gw = currentLevelData.gateway;
+                    if (player.x + player.radius > gw.x && player.x - player.radius < gw.x + gw.width && player.y + player.radius > gw.y && player.y - player.radius < gw.y + gw.height) completeRegion();
+                }
+                if (player.y - player.radius > canvas.height + 100) handlePlayerDeath();
+            }
+            function updatePlayerLasers() {
+                for (let i = playerLasers.length - 1; i >= 0; i--) {
+                    const laser = playerLasers[i]; laser.x += laser.dx;
+                    if (currentBoss && currentBoss.active && !currentBoss.isDefeated && laser.x + laser.radius > currentBoss.x && laser.x - laser.radius < currentBoss.x + currentBoss.width && laser.y + laser.radius > currentBoss.y && laser.y - laser.radius < currentBoss.y + currentBoss.height) {
+                        currentBoss.hp--; currentBoss.isHit = true; currentBoss.hitTimer = 10; playerLasers.splice(i, 1);
+                        createFeedbackText("-1 HP!", currentBoss.x + currentBoss.width / 2, currentBoss.y - 10, '#FF4500');
+                        if (currentBoss.hp <= 0) { currentBoss.isDefeated = true; currentBoss.deathAnimationTimer = currentBoss.deathAnimationDuration; createFeedbackText(`${currentBoss.type.replace(/_/g, ' ')} Defeated!`, canvas.width/2, canvas.height/2 - 30, '#FFD700'); unlockAchievement(`BOSS_DEFEAT_${currentLevelIndex}`); }
+                        updateUI(); continue;
+                    }
+                    if (laser.x < 0 || laser.x > canvas.width) playerLasers.splice(i, 1);
+                }
+            }
+            function updateBoss() {
+                if (!currentBoss || !currentBoss.active) { bossInfoBoard.style.display = 'none'; return; }
+                bossInfoBoard.style.display = 'block';
+                bossInfoBoard.textContent = `${currentBoss.type.replace(/_/g, ' ')} HP: ${Math.max(0, currentBoss.hp)}/${currentBoss.maxHp}`;
+
+                if (currentBoss.isDefeated) { if (currentBoss.deathAnimationTimer > 0) currentBoss.deathAnimationTimer--; return; }
+                if (currentBoss.hitTimer > 0) currentBoss.hitTimer--; else currentBoss.isHit = false;
+
+                currentBoss.attackTimer++;
+                if (currentBoss.attackTimer >= currentBoss.attackCooldown) {
+                    currentBoss.attackTimer = 0;
+                    const playerCenterX = player ? player.x : canvas.width / 2;
+                    const bossCenterX = currentBoss.x + currentBoss.width / 2;
+                    currentBoss.lastPlayerSide = (playerCenterX < bossCenterX) ? -1 : 1;
+
+                    for (let i = 0; i < currentBoss.numProjectiles; i++) {
+                        let projDX = 0;
+                        let projDY = 0;
+                        const projSpeed = BASE_BOSS_PROJECTILE_SPEED * (currentBoss.projectileSpeedMultiplier || 1.0);
+                        const projSize = currentBoss.projectileSize || 8;
+
+                        switch (currentBoss.attackPattern) {
+                            case 'horizontal_single':
+                                projDX = currentBoss.lastPlayerSide * projSpeed;
+                                projDY = (Math.random() - 0.5) * 0.3 * projSpeed;
+                                break;
+                            case 'horizontal_burst':
+                                projDX = currentBoss.lastPlayerSide * projSpeed * (1 + i * 0.05);
+                                projDY = (Math.random() - 0.5) * 0.15 * projSpeed;
+                                break;
+                            case 'horizontal_spread':
+                                let angleOffset = 0;
+                                if (currentBoss.numProjectiles > 1) { angleOffset = (i - (currentBoss.numProjectiles - 1) / 2) * 0.25;  }
+                                projDX = Math.cos(angleOffset) * currentBoss.lastPlayerSide * projSpeed;
+                                projDY = Math.sin(angleOffset) * projSpeed;
+                                break;
+                            case 'rain_targeted':
+                                projDX = (playerCenterX - (currentBoss.x + currentBoss.width / 2 + (i - (currentBoss.numProjectiles -1) / 2) * 20)) * 0.010 * projSpeed;
+                                projDY = projSpeed * 0.6;
+                                break;
+                            default:
+                                projDX = currentBoss.lastPlayerSide * projSpeed; projDY = 0;
+                        }
+                        currentBoss.projectiles.push({ x: currentBoss.x + currentBoss.width / 2, y: currentBoss.y + currentBoss.height / 2, radius: projSize, dx: projDX, dy: projDY });
+                    }
+                }
+                for (let i = currentBoss.projectiles.length - 1; i >= 0; i--) {
+                    const p = currentBoss.projectiles[i]; p.x += p.dx; p.y += p.dy;
+                    if (p.y > canvas.height + p.radius || p.y < -p.radius || p.x < -p.radius || p.x > canvas.width + p.radius) { currentBoss.projectiles.splice(i, 1); }
+                }
+            }
+            console.log("Update logic functions defined.");
+
+            // --- Game State Functions ---
+            function createFeedbackText(text, x, y, color = '#39ff14', size = 18) {
+                 const fbElement = document.createElement('div');
+                fbElement.classList.add('feedback-text'); fbElement.textContent = text; fbElement.style.color = color; fbElement.style.fontSize = `${size}px`;
+                const gameAreaRect = gameArea.getBoundingClientRect(); const canvasRect = canvas.getBoundingClientRect();
+                const relativeX = (canvasRect.left - gameAreaRect.left) + x; const relativeY = (canvasRect.top - gameAreaRect.top) + y;
+                fbElement.style.left = `${relativeX}px`; fbElement.style.top = `${relativeY}px`;
+                gameArea.appendChild(fbElement);
+                feedbackTexts.push({ element: fbElement, x: relativeX, y: relativeY, opacity: 1 });
+            }
+            function handlePlayerDeath() {
+                if (gameOverState || gameWonLevel) return; lives--;
+                if (player) {
+                    player.color = '#c0392b';
+                    if(player.isShielded) { player.isShielded = false; createFeedbackText("Aegis Shattered!", player.x, player.y - 30, '#FF3030'); }
+                    setTimeout(() => { if (player) player.color = '#e74c3c'; }, 200);
+                }
+                if (lives <= 0) failQuest();
+                else { if (player && currentLevelData && currentLevelData.startPos) { player.x = currentLevelData.startPos.x; player.y = currentLevelData.startPos.y; player.dy = 0; player.dx = 0; } }
+                updateUI();
+            }
+            function calculateStarsForRegion() {
+                if (totalCollectiblesInLevel === 0) return 3;
+                const percentage = (collectedThisLevel / totalCollectiblesInLevel) * 100;
+                if (percentage >= 99.9) return 3; if (percentage >= 66) return 2; if (percentage >= 33) return 1; return 0;
+            }
+            function completeRegion() {
+                if (gameOverState || gameWonLevel) return; gameWonLevel = true; gameOverState = true;
+                const stars = calculateStarsForRegion(); levelStars[currentLevelIndex] = Math.max(levelStars[currentLevelIndex], stars);
+                if(collectedThisLevel === totalCollectiblesInLevel && totalCollectiblesInLevel > 0) { /* Logic for individual level shard achievement can go here */ }
+                saveGameState();
+                let starDisplay = ""; for(let i = 0; i < 3; i++) starDisplay += `<span class="star">${i < stars ? '★' : '☆'}</span>`;
+                messageBoard.innerHTML = `<h2>Region Cleared: ${currentLevelData.name || `Region ${currentLevelIndex + 1}`}</h2><p>${starDisplay}</p> <p>Shards Found: ${collectedThisLevel}/${totalCollectiblesInLevel}</p> ${currentLevelIndex < TOTAL_LEVELS - 1 ? '<button id="next-region-button">Continue Quest</button>' : ''} <button id="replay-region-button">Revisit Region</button>`;
+                messageBoard.style.display = 'block';
+                if (currentLevelIndex < TOTAL_LEVELS - 1) { document.getElementById('next-region-button').onclick = () => { currentLevelIndex++; startGameplay(currentLevelIndex, null, true); };
+                } else {
+                    gameFullyWon = true; saveGameState(); unlockAchievement('GAME_COMPLETE');
+                    let allShardsCollectedGame = true;
+                    for(let i=0; i < TOTAL_LEVELS; i++){ if(levels[i].emberShards.length > 0 && levelStars[i] < 3) { allShardsCollectedGame = false; break; } }
+                    if(allShardsCollectedGame && levels.some(l => l.emberShards.length > 0) ) unlockAchievement('ALL_SHARDS_GAME');
+
+                    messageBoard.innerHTML += `<h2 class="big-win-message">MALGRATH IS DEFEATED!</h2><p>Elarion is free! Your legend is sung across the lands!</p><button id="restart-quest-button">Begin Anew</button>`;
+                    document.getElementById('restart-quest-button').onclick = () => showInitialScreen(true);
+                }
+                document.getElementById('replay-region-button').onclick = () => startGameplay(currentLevelIndex, null, true);
+                stopLoggingAndOfferDownload(false);
+            }
+            function failQuest() {
+                if (gameOverState && !gameWonLevel) return; gameOverState = true; gameWonLevel = false;
+                messageBoard.innerHTML = `<h2>The Darkness Consumes You...</h2><p>Your quest ends on ${currentLevelData.name || `Region ${currentLevelIndex + 1}`}.</p> <button id="try-region-again-button">Try Region Again (Resets Lives)</button> <button id="load-last-save-button">Load Last Save</button> <button id="new-quest-button-lose">Start New Quest</button>`;
+                messageBoard.style.display = 'block';
+                const loadButton = document.getElementById('load-last-save-button');
+                if (localStorage.getItem(SAVE_KEY)) loadButton.onclick = () => handleLoadQuest();
+                else { loadButton.disabled = true; loadButton.textContent = "No Save Data"; }
+                document.getElementById('try-region-again-button').onclick = () => startGameplay(currentLevelIndex, null, true);
+                document.getElementById('new-quest-button-lose').onclick = () => showInitialScreen(true);
+                stopLoggingAndOfferDownload(true);
+            }
+            function updateUI() {
+                if(infoBoard && typeof currentLevelIndex !== 'undefined' && typeof collectedThisLevel !== 'undefined' && typeof totalCollectiblesInLevel !== 'undefined' && typeof lives !== 'undefined'){
+                    infoBoard.textContent = `Region: ${currentLevelData ? currentLevelData.name : currentLevelIndex + 1} | Shards: ${collectedThisLevel}/${totalCollectiblesInLevel} | Lives: ${lives} | Relic: ${globalShieldUsesLeft} | Blast: ${powerBlastUsesLeft} | Sense: ${shardSenseUsesLeft}`;
+                    if (player && player.isShielded) infoBoard.textContent += ` | RELIC ACTIVE!`;
+                }
+                if (currentBoss && currentBoss.active && !currentBoss.isDefeated) {
+                    bossInfoBoard.style.display = 'block';
+                    bossInfoBoard.textContent = `${currentBoss.type.replace(/_/g, ' ')} HP: ${Math.max(0, currentBoss.hp)}/${currentBoss.maxHp}`;
+                } else {
+                    bossInfoBoard.style.display = 'none';
+                }
+            }
+            function stopLoggingAndOfferDownload(offerDownload = true) { if (isSavingLog) { isSavingLog = false; if (saveLogButton) saveLogButton.textContent = 'Start Saving Log'; if (offerDownload) downloadPlayLog(); } }
+            function captureAndLogFrame() {
+                let frameLog = `Frame ${frameCount}, Region ${currentLevelIndex + 1} (${currentLevelData.name})\n`;
+                if (player) frameLog += `Player: (${player.x.toFixed(1)}, ${player.y.toFixed(1)}) Relic: ${player.isShielded}, Last Laser Dir: ${player.lastDx > 0 ? 'Right' : 'Left'}\n`;
+                frameLog += `Shards: ${collectedThisLevel}/${totalCollectiblesInLevel}, Lives: ${lives}, Relic Uses: ${globalShieldUsesLeft}, Power Blasts: ${powerBlastUsesLeft}, Shard Senses: ${shardSenseUsesLeft}\n`;
+                if (currentBoss && currentBoss.active) {
+                    frameLog += `Boss (${currentBoss.type}): HP ${currentBoss.hp}/${currentBoss.maxHp} at (${currentBoss.x.toFixed(1)}, ${currentBoss.y.toFixed(1)}) Defeated: ${currentBoss.isDefeated}, Hit: ${currentBoss.isHit}, Attack Timer: ${currentBoss.attackTimer}/${currentBoss.attackCooldown}\n`;
+                    frameLog += `Boss Projectiles: ${currentBoss.projectiles.length}\n`;
+                }
+                if (currentLevelData && currentLevelData.emberShards) {
+                    let activeShards = currentLevelData.emberShards.filter(s => s.active).map(s => `(${s.x.toFixed(1)}, ${s.y.toFixed(1)})`).join(', ');
+                    frameLog += `Active Shards: ${activeShards || 'None'}\n`;
+                }
+                frameLog += `Player Lasers: ${playerLasers.length}\n\n`; playLogData += frameLog;
+            }
+            function downloadPlayLog() {
+                if (!playLogData) { console.log("No play data recorded."); createFeedbackText("No log data to save!", canvas.width/2, 30, '#FF8C00'); return; }
+                const blob = new Blob([playLogData], { type: 'text/plain;charset=utf-8' });
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                link.download = 'Emberborn_play_log.txt';
+                document.body.appendChild(link); link.click(); document.body.removeChild(link);
+                URL.revokeObjectURL(link.href);
+                createFeedbackText("Log Downloaded!", canvas.width/2, 30, '#32CD32');
+                playLogData = '';
+            }
+            console.log("Game state helper functions defined.");
+
+
+            // --- Game Loop ---
+            function gameLoop() {
+                if (!gameStarted) return;
+                if (gameOverState) {
+                     if(isSavingLog && !gameWonLevel && !gameFullyWon) stopLoggingAndOfferDownload(true);
+                     draw(); drawFeedbackTexts(); return;
+                }
+                frameCount++; updatePlayer(); updatePlayerLasers(); updateBoss(); updateUI(); draw(); drawFeedbackTexts();
+                if (isSavingLog && frameCount % LOG_FRAME_INTERVAL === 0) captureAndLogFrame();
+                window.gameAnimationRequest = requestAnimationFrame(gameLoop);
+            }
+            function draw() {
+                canvas.style.backgroundColor = currentLevelData ? currentLevelData.bgColor : '#33334d';
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                drawPlatforms(); drawEnemies(); drawEmberShards(); drawBoss(); drawGateway(); drawPlayerLasers();
+                if (player) drawPlayer();
+            }
+            console.log("Game loop and main draw function defined.");
+
+
+            // --- Initialization and Save/Load ---
+            function initLevel(regionIdx) {
+                currentLevelIndex = regionIdx;
+                currentLevelData = JSON.parse(JSON.stringify(levels[regionIdx]));
+                currentBoss = currentLevelData.boss ? JSON.parse(JSON.stringify(currentLevelData.boss)) : null;
+
+                player = { x: currentLevelData.startPos.x, y: currentLevelData.startPos.y, dx: 0, dy: 0, radius: PLAYER_RADIUS, onGround: false, isShielded: false, shieldEndTime: 0, jiggleOffset: 0, jiggleDirection: 1, lastDx: PLAYER_LASER_SPEED };
+                playerLasers = []; playerLaserTimer = 0;
+                collectedThisLevel = 0; totalCollectiblesInLevel = currentLevelData.emberShards.length;
+                gameOverState = false; gameWonLevel = false;
+                keys = { left: false, right: false, up: false, space: false, s_key: false, f_key: false, e_key: false, c_key: false };
+                if (messageBoard) messageBoard.style.display = 'none';
+                if (saveLogButton) saveLogButton.disabled = false;
+                feedbackTexts.forEach(fb => fb.element && fb.element.parentNode && fb.element.parentNode.removeChild(fb.element));
+                feedbackTexts = [];
+                if (regionIdx === 0) { if (level1HintElement) level1HintElement.style.opacity = '1'; setTimeout(() => { if (level1HintElement) level1HintElement.style.opacity = '0'; }, 7000); }
+                else { if (level1HintElement) level1HintElement.style.opacity = '0'; }
+                updateUI(); canvas.focus();
+                if (window.gameAnimationRequest) cancelAnimationFrame(window.gameAnimationRequest);
+                window.gameAnimationRequest = requestAnimationFrame(gameLoop);
+            }
+            function startGameplay(regionIndex, loadedData = null, continuation = false) {
+                gameStarted = true; if(initialPrompt) initialPrompt.style.display = 'none';
+                if (loadedData) {
+                    currentLevelIndex = loadedData.currentLevelIndex; score = loadedData.score;
+                    levelStars = loadedData.levelStars;
+                    globalShieldUsesLeft = loadedData.globalShieldUsesLeft !== undefined ? loadedData.globalShieldUsesLeft : TOTAL_GLOBAL_SHIELD_USES;
+                    powerBlastUsesLeft = loadedData.powerBlastUsesLeft !== undefined ? loadedData.powerBlastUsesLeft : TOTAL_POWER_BLAST_USES;
+                    shardSenseUsesLeft = loadedData.shardSenseUsesLeft !== undefined ? loadedData.shardSenseUsesLeft : TOTAL_SHARD_SENSE_USES;
+                    lives = loadedData.lives; gameFullyWon = loadedData.gameFullyWon || false;
+                } else if (!continuation) {
+                    score = 0; levelStars = new Array(TOTAL_LEVELS).fill(0);
+                    globalShieldUsesLeft = TOTAL_GLOBAL_SHIELD_USES;
+                    powerBlastUsesLeft = TOTAL_POWER_BLAST_USES;
+                    shardSenseUsesLeft = TOTAL_SHARD_SENSE_USES;
+                    lives = 3;
+                    currentLevelIndex = regionIndex; gameFullyWon = false;
+                } else { lives = 3; currentLevelIndex = regionIndex; }
+                playLogData = ''; isSavingLog = false;
+                if(saveLogButton) saveLogButton.textContent = 'Start Saving Log';
+                feedbackTexts.forEach(fb => fb.element && fb.element.parentNode && fb.element.parentNode.removeChild(fb.element));
+                feedbackTexts = []; initLevel(currentLevelIndex);
+            }
+            function showStory() {
+                if(messageBoard) messageBoard.innerHTML = storyText;
+                if(messageBoard) messageBoard.style.display = 'block';
+                const beginButton = document.getElementById('begin-quest-button');
+                if(beginButton) beginButton.onclick = () => { if(messageBoard) messageBoard.style.display = 'none'; startGameplay(0); };
+            }
+            function saveGameState() {
+                 try {
+                    const gameState = { currentLevelIndex, score, lives, levelStars, globalShieldUsesLeft, powerBlastUsesLeft, shardSenseUsesLeft, gameFullyWon };
+                    localStorage.setItem(SAVE_KEY, JSON.stringify(gameState));
+                    console.log("Quest Progress Saved!");
+                    if (typeof createFeedbackText === 'function' && gameStarted) {
+                         createFeedbackText("Quest Progress Saved!", canvas.width / 2, 30, '#ffd700');
+                    }
+                } catch (e) {
+                    console.warn("LocalStorage access failed (setItem):", e);
+                     if (typeof createFeedbackText === 'function' && gameStarted) {
+                        createFeedbackText("Failed to save progress!", canvas.width / 2, 30, '#FF0000');
+                    }
+                }
+            }
+            function handleLoadQuest() {
+                 try {
+                    const savedData = localStorage.getItem(SAVE_KEY);
+                    if (savedData) {
+                        const gameState = JSON.parse(savedData); if(messageBoard) messageBoard.style.display = 'none';
+                        if (gameState.gameFullyWon) {
+                             if(messageBoard) messageBoard.innerHTML = `<h2 class="big-win-message">MALGRATH IS DEFEATED!</h2><p>Elarion is free! Your legend is sung across the lands!</p><button id="restart-quest-button">Begin Anew</button>`;
+                             if(messageBoard) messageBoard.style.display = 'block';
+                             const restartButton = document.getElementById('restart-quest-button');
+                             if(restartButton) restartButton.onclick = () => showInitialScreen(true); return;
+                        }
+                        startGameplay(gameState.currentLevelIndex, gameState);
+                    } else {
+                        console.log("No saved quest found.");
+                        if(messageBoard) {
+                            messageBoard.innerHTML = `<h2>No Saved Quest Found</h2><button id="back-to-main-menu">Back</button>`;
+                            messageBoard.style.display = 'block';
+                            const backButton = document.getElementById('back-to-main-menu');
+                            if(backButton) backButton.onclick = () => showInitialScreen();
+                        }
+                    }
+                } catch (e) {
+                    console.warn("LocalStorage access failed (getItem for load quest):", e);
+                    if(messageBoard) {
+                        messageBoard.innerHTML = `<h2>Error Loading Quest</h2><p>Could not access save data. LocalStorage might be disabled or corrupted.</p><button id="back-to-main-menu-error">Back</button>`;
+                        messageBoard.style.display = 'block';
+                        const backButtonError = document.getElementById('back-to-main-menu-error');
+                        if(backButtonError) backButtonError.onclick = () => showInitialScreen();
+                    }
+                }
+            }
+            function showAchievementsScreen() {
+                let achievementsHTML = `<h2>Achievements Unlocked</h2>`;
+                let allAchievementKeys = Object.keys(achievements);
+
+                if (allAchievementKeys.length === 0) {
+                    achievementsHTML += "<p>No achievements defined yet.</p>";
+                } else {
+                    allAchievementKeys.forEach(key => {
+                        const ach = achievements[key];
+                        const isUnlocked = unlockedAchievements.has(key);
+                        achievementsHTML += `
+                            <div class="achievement-item ${isUnlocked ? 'unlocked' : ''}">
+                                <h3>${ach.name} ${isUnlocked ? '✓' : ''}</h3>
+                                <p>${ach.description}</p>
+                            </div>
+                        `;
+                    });
+                }
+                achievementsHTML += `<button id="back-to-main-menu-ach">Back to Menu</button>`;
+                if(messageBoard) {
+                    messageBoard.innerHTML = achievementsHTML;
+                    messageBoard.style.display = 'block';
+                }
+                const backButton = document.getElementById('back-to-main-menu-ach');
+                if(backButton) backButton.onclick = () => showInitialScreen();
+            }
+            function showInitialScreen(forceNewGame = false) {
+                console.log("showInitialScreen called. forceNewGame:", forceNewGame);
+                gameStarted = false;
+                if (window.gameAnimationRequest) {
+                    cancelAnimationFrame(window.gameAnimationRequest);
+                    window.gameAnimationRequest = null;
+                }
+                let loadButtonHTML = `<button id="load-quest-button">Load Quest</button>`;
+                try {
+                    if (!localStorage.getItem(SAVE_KEY)) {
+                        loadButtonHTML = `<button id="load-quest-button" disabled>No Saved Quest</button>`;
+                    }
+                } catch(e) {
+                     console.warn("LocalStorage access failed (showInitialScreen):", e);
+                     loadButtonHTML = `<button id="load-quest-button" disabled>Save/Load Unavailable</button>`;
+                }
+
+                if(messageBoard) messageBoard.innerHTML = `
+                    <h2>Emberborn: The Hunt Begins</h2>
+                    <button id="new-quest-button">New Quest</button>
+                    ${loadButtonHTML}
+                    <button id="achievements-button">Achievements</button>
+                `;
+                if(messageBoard) messageBoard.style.display = 'block';
+                if (initialPrompt) initialPrompt.style.display = 'block';
+
+                const newQuestButton = document.getElementById('new-quest-button');
+                console.log("newQuestButton element:", newQuestButton);
+                if(newQuestButton) newQuestButton.onclick = () => {
+                    let canProceed = true;
+                    try {
+                        if (!forceNewGame && localStorage.getItem(SAVE_KEY)) {
+                            if (!confirm("Starting a New Quest will overwrite any existing progress. Are you sure?")) {
+                                canProceed = false;
+                            }
+                        }
+                        if(canProceed) localStorage.removeItem(SAVE_KEY);
+                    } catch (e) {
+                        console.warn("LocalStorage access failed (removeItem in new-quest):", e);
+                    }
+                    if(canProceed) showStory();
+                };
+                const loadQuestButton = document.getElementById('load-quest-button');
+                console.log("loadQuestButton element:", loadQuestButton);
+                if (loadQuestButton && !loadQuestButton.disabled) { loadQuestButton.onclick = handleLoadQuest; }
+
+                const achievementsButton = document.getElementById('achievements-button');
+                console.log("achievementsButton element:", achievementsButton);
+                if(achievementsButton) achievementsButton.onclick = showAchievementsScreen;
+                console.log("showInitialScreen setup complete.");
+            }
+            console.log("Initialization and Save/Load functions defined.");
+
+
+            // --- Event Listeners ---
+            document.addEventListener('keydown', (e) => {
+                if (!gameStarted || (gameOverState && !gameWonLevel && !gameFullyWon) ) return;
+                if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') keys.left = true;
+                if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') keys.right = true;
+                if (e.key === 'ArrowUp' || e.key.toLowerCase() === 'w') keys.up = true;
+                if (e.key === ' ') { keys.space = true; e.preventDefault(); }
+                if (e.key.toLowerCase() === 's') keys.s_key = true;
+                if (e.key.toLowerCase() === 'f') keys.f_key = true;
+                if (e.key.toLowerCase() === 'e') keys.e_key = true;
+                if (e.key.toLowerCase() === 'c') keys.c_key = true;
+            });
+            document.addEventListener('keyup', (e) => {
+                if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') keys.left = false;
+                if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') keys.right = false;
+                if (e.key === 'ArrowUp' || e.key.toLowerCase() === 'w') keys.up = false;
+                if (e.key === ' ') keys.space = false;
+                if (e.key.toLowerCase() === 's') { keys.s_key = false; shieldKeyJustPressed = false; }
+                if (e.key.toLowerCase() === 'f') keys.f_key = false;
+                if (e.key.toLowerCase() === 'e') { keys.e_key = false; powerBlastKeyJustPressed = false; }
+                if (e.key.toLowerCase() === 'c') { keys.c_key = false; shardSenseKeyJustPressed = false; }
+            });
+
+            if (saveLogButton) { saveLogButton.addEventListener('click', () => { if (!gameStarted) return; if (gameOverState && !gameWonLevel && !gameFullyWon && !isSavingLog) return; isSavingLog = !isSavingLog; if (isSavingLog) { saveLogButton.textContent = 'Stop Saving & Download'; playLogData = ''; createFeedbackText("Log Saving Started...", canvas.width/2 - 50, 30, '#FFFF00');} else { saveLogButton.textContent = 'Start Saving Log'; downloadPlayLog(); } canvas.focus(); }); }
+            canvas.addEventListener('click', () => { if (!gameStarted) { /* Handled by initial screen */ } else if (gameOverState && !gameWonLevel && !gameFullyWon) { canvas.focus(); } else { canvas.focus(); } });
+            console.log("Event listeners attached.");
+
+            loadAchievements();
+            showInitialScreen();
+            canvas.setAttribute('tabindex', '0');
+            console.log("Game setup complete. Waiting for user interaction.");
+
+        } catch (e) {
+            console.error("FATAL ERROR DURING GAME INITIALIZATION:", e);
+            if (messageBoard) {
+                messageBoard.innerHTML = `<h2>Critical Error</h2><p>The game encountered a serious problem and cannot start. Please check the browser console (F12) for more details.</p><p>Error: ${e.message}</p><pre>${e.stack}</pre>`;
+                messageBoard.style.display = 'block';
+            } else {
+                document.body.innerHTML = `<h1>Critical Error During Game Initialization</h1><p>Please check the browser console (F12) for details.</p><p>Error: ${e.message}</p><pre>${e.stack}</pre>`;
+            }
+        }
+
+      }); // End of DOMContentLoaded
+    </script>
+</body>
+</html>
